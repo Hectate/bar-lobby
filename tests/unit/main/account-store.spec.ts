@@ -28,7 +28,7 @@ const electronMock = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({ safeStorage: electronMock.safeStorage }));
-vi.mock("@main/config/app", () => ({ CONFIG_PATH: store.dir }));
+vi.mock("@main/config/app", () => ({ getProfileConfigPath: () => store.dir }));
 
 const accountFile = () => path.join(store.dir, "account.json");
 const onDisk = () => JSON.parse(fs.readFileSync(accountFile(), "utf-8"));

@@ -149,6 +149,7 @@ export type IPCCommands = {
     "engineSettings:set": (key: string, value: string) => IpcResult<EngineSettingsView>;
     "engineSettings:reset": (key: string) => IpcResult<EngineSettingsView>;
     "settings:update": (settings: Partial<Settings>) => Partial<Settings>;
+    "settings:reset": () => IpcResult<Settings>;
     "customLobbies:get": () => CustomLobbiesPreferences;
     "customLobbies:update": (data: Partial<CustomLobbiesPreferences>) => Partial<CustomLobbiesPreferences>;
     "config:get": () => Config;

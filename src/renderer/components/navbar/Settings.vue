@@ -159,6 +159,15 @@ SPDX-License-Identifier: MIT
                         <small v-if="savesDeleted">{{ t("lobby.navbar.settings.singleplayerSavesDeleted") }}</small>
                         <small v-else-if="deleteSavesError" class="path-error">{{ t(deleteSavesError) }}</small>
                     </div>
+
+                    <div>{{ t("lobby.navbar.settings.resetSettingsLabel") }}</div>
+                    <div class="flex-col gap-sm">
+                        <Button class="red slim" @click="confirmResetSettings = true">{{
+                            t("lobby.navbar.settings.resetSettings")
+                        }}</Button>
+                        <small v-if="settingsReset">{{ t("lobby.navbar.settings.resetSettingsDone") }}</small>
+                        <small v-else-if="resetSettingsError" class="path-error">{{ t(resetSettingsError) }}</small>
+                    </div>
                 </div>
             </TabPanel>
             <TabPanel :header="t('lobby.navbar.settings.tabGame')">
@@ -173,6 +182,16 @@ SPDX-License-Identifier: MIT
             <div class="flex-row gap-md">
                 <Button class="fullwidth" @click="confirmDeleteSaves = false">{{ t("lobby.navbar.settings.cancel") }}</Button>
                 <Button class="fullwidth red" @click="deleteSaves">{{ t("lobby.navbar.settings.deleteSingleplayerSavesConfirm") }}</Button>
+            </div>
+        </div>
+    </Modal>
+
+    <Modal v-model="confirmResetSettings" :title="t('lobby.navbar.settings.resetSettingsTitle')">
+        <div class="confirm flex-col gap-md">
+            <div>{{ t("lobby.navbar.settings.resetSettingsBody") }}</div>
+            <div class="flex-row gap-md">
+                <Button class="fullwidth" @click="confirmResetSettings = false">{{ t("lobby.navbar.settings.cancel") }}</Button>
+                <Button class="fullwidth red" @click="resetSettings">{{ t("lobby.navbar.settings.resetSettingsConfirm") }}</Button>
             </div>
         </div>
     </Modal>
@@ -305,12 +324,24 @@ async function deleteSaves() {
     savesDeleted.value = deleteSavesError.value === undefined;
 }
 
-// Reopening the menu shouldn't still say how the last delete went.
+const confirmResetSettings = ref(false);
+const settingsReset = ref(false);
+const resetSettingsError = ref<TranslationKey>();
+
+async function resetSettings() {
+    confirmResetSettings.value = false;
+    resetSettingsError.value = await settingsLogic.reset();
+    settingsReset.value = resetSettingsError.value === undefined;
+}
+
+// Reopening the menu shouldn't still say how the last delete or reset went.
 watch(
     () => props.modelValue,
     () => {
         savesDeleted.value = false;
         deleteSavesError.value = undefined;
+        settingsReset.value = false;
+        resetSettingsError.value = undefined;
     }
 );
 

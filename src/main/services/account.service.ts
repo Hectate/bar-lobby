@@ -2,17 +2,19 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { CONFIG_PATH } from "@main/config/app";
+import { getProfileConfigPath } from "@main/config/app";
 import { FileStore } from "@main/json/file-store";
 import { accountSchema } from "@main/json/model/account";
 import { logger } from "@main/utils/logger";
 import { safeStorage } from "electron";
 import path from "path";
+import type { Static } from "@sinclair/typebox";
 import type { StoredIdentity } from "@main/model/user";
 
 const log = logger("account-service");
 
-const accountStore = new FileStore<typeof accountSchema>(path.join(CONFIG_PATH, "account.json"), accountSchema);
+// Opened once the profile is known.
+let accountStore: FileStore<typeof accountSchema>;
 
 export interface StoredTokens {
     token: string;
@@ -22,6 +24,7 @@ export interface StoredTokens {
 }
 
 async function init() {
+    accountStore = new FileStore<typeof accountSchema>(path.join(getProfileConfigPath(), "account.json"), accountSchema);
     await accountStore.init();
 }
 
@@ -106,7 +109,7 @@ async function wipe() {
     });
 }
 
-export type Account = typeof accountStore.model;
+export type Account = Static<typeof accountSchema>;
 export const accountService = {
     init,
     saveTokens,

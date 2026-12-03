@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld("replays", replaysApi);
 const settingsApi = {
     getSettings: (): Promise<Settings> => ipcRenderer.invoke("settings:get"),
     updateSettings: (settings: Partial<Settings>): Promise<Partial<Settings>> => ipcRenderer.invoke("settings:update", settings),
+    resetSettings: (): Promise<IpcResult<Settings>> => ipcRenderer.invoke("settings:reset"),
 };
 export type SettingsApi = typeof settingsApi;
 contextBridge.exposeInMainWorld("settings", settingsApi);

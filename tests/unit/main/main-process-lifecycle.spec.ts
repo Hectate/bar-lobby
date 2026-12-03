@@ -48,10 +48,11 @@ describe("Main Process Lifecycle", () => {
         navigationService: { registerIpcHandlers: vi.fn() },
         pathsService: { registerIpcHandlers: vi.fn() },
         engineSettingsService: { registerIpcHandlers: vi.fn() },
-        steamService: { init: vi.fn(), shutdown: vi.fn(), registerIpcHandlers: vi.fn() },
+        steamService: { init: vi.fn(), shutdown: vi.fn(), registerIpcHandlers: vi.fn(), getStatus: vi.fn().mockReturnValue({ available: false, reason: "not_steam_edition" }) },
     };
     const mockRelaunchedThroughSteam = vi.fn().mockReturnValue(false);
     const mockSetAssetsPath = vi.fn();
+    const mockInitProfile = vi.fn().mockResolvedValue("local");
     const mockWarn = vi.fn();
 
     beforeEach(async () => {
@@ -173,10 +174,12 @@ describe("Main Process Lifecycle", () => {
             APP_NAME: "Test App",
             SCENARIO_IMAGE_PATH: "/test/path",
             LEGACY_SAVES_PATH: "/test/saves/singleplayer",
-            SAVES_PATH: "/test/saves/local/singleplayer",
+            LOCAL_PROFILE_ID: "local",
+            getSavesPath: (id: string) => `/test/saves/${id}/singleplayer`,
             setAssetsPath: mockSetAssetsPath,
         }));
         vi.doMock("@main/content/singleplayer/saves", () => ({ moveLegacySaves: vi.fn().mockResolvedValue("nothing-to-move") }));
+        vi.doMock("@main/config/profile", () => ({ initProfile: mockInitProfile }));
         vi.doMock("@main/game/engine-config/engine-config", () => ({ engineConfig: { init: vi.fn().mockResolvedValue(undefined) } }));
 
         // resetModules leaves the mock registry alone, so a test that mocks another edition would otherwise
@@ -314,6 +317,19 @@ describe("Main Process Lifecycle", () => {
         expect(mockServices.replaysService.init).toHaveBeenCalled();
         expect(mockServices.autoUpdaterService.init).toHaveBeenCalled();
         expect(mockServices.steamService.init).toHaveBeenCalled();
+    });
+
+    it("fixes the profile from the Steam account after Steam and before any profile's settings", async () => {
+        mockServices.steamService.getStatus.mockReturnValueOnce({ available: true, steamId: "76561198000000001" });
+
+        await import("@main/main");
+        await vi.waitFor(() => expect(mockServices.settingsService.init).toHaveBeenCalled());
+
+        expect(mockInitProfile).toHaveBeenCalledWith({ steamEdition: false, steamId: "76561198000000001" });
+        const order = (mock: { mock: { invocationCallOrder: number[] } }) => mock.mock.invocationCallOrder[0];
+        expect(order(mockServices.steamService.init)).toBeLessThan(order(mockInitProfile));
+        expect(order(mockInitProfile)).toBeLessThan(order(mockServices.settingsService.init));
+        expect(order(mockInitProfile)).toBeLessThan(order(mockServices.customLobbiesService.init));
     });
 
     // A saved assets path on a drive that is not there makes content init throw, and the screen that lets

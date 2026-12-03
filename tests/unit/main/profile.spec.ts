@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 The BAR Lobby Authors
+//
+// SPDX-License-Identifier: MIT
+
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ dir: "", profileId: "local" }));
+
+vi.mock("@main/utils/logger", () => ({ logger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
+vi.mock("@main/config/app", async () => {
+    const p = await import("path");
+    const configPath = () => p.join(state.dir, "config");
+
+    return {
+        LOCAL_PROFILE_ID: "local",
+        get CONFIG_PATH() {
+            return configPath();
+        },
+        getProfileId: () => state.profileId,
+        setProfileId: (id: string) => (state.profileId = id),
+        getSyncedPath: (id = state.profileId) => p.join(state.dir, "saves", id),
+        getProfileConfigPath: (id = state.profileId) => (id === "local" ? configPath() : p.join(state.dir, "profiles", id)),
+    };
+});
+
+const STEAM_A = "76561198000000001";
+const STEAM_B = "76561198000000002";
+
+const file = (...parts: string[]) => path.join(state.dir, ...parts);
+const write = (relative: string, value: unknown) => {
+    fs.mkdirSync(path.dirname(file(relative)), { recursive: true });
+    fs.writeFileSync(file(relative), JSON.stringify(value));
+};
+const read = (relative: string) => JSON.parse(fs.readFileSync(file(relative), "utf-8"));
+
+async function load() {
+    vi.resetModules();
+
+    return import("@main/config/profile");
+}
+
+beforeEach(() => {
+    state.dir = fs.mkdtempSync(path.join(os.tmpdir(), "bar-profile-"));
+    state.profileId = "local";
+});
+
+afterEach(() => {
+    fs.rmSync(state.dir, { recursive: true, force: true });
+});
+
+describe("choosing the profile", () => {
+    it("uses the local profile on the standalone edition, whatever Steam says", async () => {
+        const { chooseProfile } = await load();
+
+        expect(chooseProfile({ steamEdition: false, steamId: STEAM_A, lastSteamProfile: STEAM_B })).toBe("local");
+    });
+
+    it("uses the Steam account's profile when Steam names one", async () => {
+        const { chooseProfile } = await load();
+
+        expect(chooseProfile({ steamEdition: true, steamId: STEAM_A, lastSteamProfile: STEAM_B })).toBe(STEAM_A);
+    });
+
+    it("falls back to the last Steam profile, then the local one, without a Steam account", async () => {
+        const { chooseProfile } = await load();
+
+        expect(chooseProfile({ steamEdition: true, lastSteamProfile: STEAM_B })).toBe(STEAM_B);
+        expect(chooseProfile({ steamEdition: true })).toBe("local");
+    });
+
+    it("never uses an id that isn't a SteamID64 as a folder name", async () => {
+        const { chooseProfile } = await load();
+
+        expect(chooseProfile({ steamEdition: true, steamId: "../config", lastSteamProfile: "..\\x" })).toBe("local");
+    });
+});
+
+describe("starting a profile", () => {
+    beforeEach(() => {
+        write("config/settings.json", { fullscreen: false, sfxVolume: 40, language: "de", favoriteMaps: ["Map A"] });
+        write("config/custom-lobbies.json", { tagsServer: "server", autoRefresh: true });
+        write("config/account.json", { token: "secret" });
+        write("saves/local/singleplayer/campaign.json", { progress: 1 });
+        write("saves/local/settings/engine.json", { values: { X: "1" } });
+    });
+
+    it("copies the local profile into the first Steam profile, without the stored login", async () => {
+        const { initProfile } = await load();
+
+        expect(await initProfile({ steamEdition: true, steamId: STEAM_A })).toBe(STEAM_A);
+
+        expect(state.profileId).toBe(STEAM_A);
+        const settings = read(`profiles/${STEAM_A}/settings.json`);
+        expect(settings).toMatchObject({ sfxVolume: 40, language: "de", favoriteMaps: ["Map A"] });
+        expect(settings).not.toHaveProperty("fullscreen");
+        expect(read(`profiles/${STEAM_A}/custom-lobbies.json`)).toEqual({ tagsServer: "server", autoRefresh: true });
+        expect(fs.existsSync(file(`profiles/${STEAM_A}/account.json`))).toBe(false);
+        expect(read(`saves/${STEAM_A}/singleplayer/campaign.json`)).toEqual({ progress: 1 });
+        expect(read(`saves/${STEAM_A}/settings/engine.json`)).toEqual({ values: { X: "1" } });
+        expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
+        expect(read("saves/local/singleplayer/campaign.json")).toEqual({ progress: 1 });
+    });
+
+    it("starts a later Steam profile fresh", async () => {
+        await (await load()).initProfile({ steamEdition: true, steamId: STEAM_A });
+
+        await (await load()).initProfile({ steamEdition: true, steamId: STEAM_B });
+
+        expect(fs.existsSync(file(`profiles/${STEAM_B}`))).toBe(false);
+        expect(fs.existsSync(file(`saves/${STEAM_B}`))).toBe(false);
+        expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_B, localAdoptedBy: STEAM_A });
+    });
+
+    it("keeps to the last Steam profile and copies nothing when Steam can't say who is playing", async () => {
+        write("config/profiles.json", { lastSteamProfile: STEAM_B, localAdoptedBy: STEAM_B });
+        const { initProfile } = await load();
+
+        expect(await initProfile({ steamEdition: true })).toBe(STEAM_B);
+        expect(fs.existsSync(file(`saves/${STEAM_B}`))).toBe(false);
+    });
+
+    it("tries the copy again next run when it failed, keeping what it already copied", async () => {
+        write(`saves/${STEAM_A}`, "a file where the folder should be");
+        await (await load()).initProfile({ steamEdition: true, steamId: STEAM_A });
+
+        expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A });
+        write(`profiles/${STEAM_A}/settings.json`, { sfxVolume: 70 });
+        fs.rmSync(file(`saves/${STEAM_A}`));
+
+        await (await load()).initProfile({ steamEdition: true, steamId: STEAM_A });
+
+        expect(read(`profiles/${STEAM_A}/settings.json`)).toEqual({ sfxVolume: 70 });
+        expect(read(`saves/${STEAM_A}/singleplayer/campaign.json`)).toEqual({ progress: 1 });
+        expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
+    });
+
+    it("copies what there is when the local profile is new", async () => {
+        fs.rmSync(file("config"), { recursive: true });
+        fs.rmSync(file("saves"), { recursive: true });
+        const { initProfile } = await load();
+
+        await initProfile({ steamEdition: true, steamId: STEAM_A });
+
+        expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
+        expect(fs.existsSync(file(`profiles/${STEAM_A}/settings.json`))).toBe(true);
+    });
+});
