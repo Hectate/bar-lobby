@@ -7,9 +7,9 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ dir: "", profileId: "local" }));
+const state = vi.hoisted(() => ({ dir: "", profileId: "local", info: [] as string[] }));
 
-vi.mock("@main/utils/logger", () => ({ logger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
+vi.mock("@main/utils/logger", () => ({ logger: () => ({ debug: vi.fn(), info: (text: string) => state.info.push(text), warn: vi.fn(), error: vi.fn() }) }));
 vi.mock("@main/config/app", async () => {
     const p = await import("path");
     const configPath = () => p.join(state.dir, "config");
@@ -45,6 +45,7 @@ async function load() {
 beforeEach(() => {
     state.dir = fs.mkdtempSync(path.join(os.tmpdir(), "bar-profile-"));
     state.profileId = "local";
+    state.info = [];
 });
 
 afterEach(() => {
@@ -102,6 +103,7 @@ describe("starting a profile", () => {
         expect(read(`saves/${STEAM_A}/settings/engine.json`)).toEqual({ values: { X: "1" } });
         expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
         expect(read("saves/local/singleplayer/campaign.json")).toEqual({ progress: 1 });
+        expect(state.info).toContain(`Copied the local profile into the ${STEAM_A} profile`);
     });
 
     it("starts a later Steam profile fresh", async () => {
@@ -137,7 +139,7 @@ describe("starting a profile", () => {
         expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
     });
 
-    it("copies what there is when the local profile is new", async () => {
+    it("starts from the defaults, and says so, when the local profile is new", async () => {
         fs.rmSync(file("config"), { recursive: true });
         fs.rmSync(file("saves"), { recursive: true });
         const { initProfile } = await load();
@@ -145,6 +147,17 @@ describe("starting a profile", () => {
         await initProfile({ steamEdition: true, steamId: STEAM_A });
 
         expect(read("config/profiles.json")).toEqual({ lastSteamProfile: STEAM_A, localAdoptedBy: STEAM_A });
-        expect(fs.existsSync(file(`profiles/${STEAM_A}/settings.json`))).toBe(true);
+        expect(read(`profiles/${STEAM_A}/settings.json`)).toMatchObject({ sfxVolume: 5 });
+        expect(fs.existsSync(file(`saves/${STEAM_A}`))).toBe(false);
+        expect(state.info).toContain(`The local profile has nothing to copy into the ${STEAM_A} profile, which starts from the defaults`);
+    });
+
+    it("counts any one of the local profile's files as something to copy", async () => {
+        fs.rmSync(file("config"), { recursive: true });
+        const { initProfile } = await load();
+
+        await initProfile({ steamEdition: true, steamId: STEAM_A });
+
+        expect(state.info).toContain(`Copied the local profile into the ${STEAM_A} profile`);
     });
 });
