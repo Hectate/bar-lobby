@@ -2432,7 +2432,7 @@
                 "resetSettingsLabel": "Client settings",
                 "resetSettings": "Reset all settings to default",
                 "resetSettingsTitle": "Reset all settings to default?",
-                "resetSettingsBody": "This puts every setting on this tab, such as display, sound and language, back to its default. Where game content is installed and your favorite maps are kept. Game settings have their own reset.",
+                "resetSettingsBody": "This puts every setting on this tab, such as display and sound, back to its default. Your language, where game content is installed and your favorite maps are kept. Game settings have their own reset.",
                 "resetSettingsConfirm": "Reset all",
                 "resetSettingsDone": "Settings reset to default.",
                 "resetSettingsFailed": "Could not reset the settings.",

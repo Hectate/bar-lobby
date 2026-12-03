@@ -19,7 +19,6 @@ export async function initSettingsLogic() {
     }
 
     settingsActions.loaded(await settingsApi.get());
-    await seedFavoriteMaps();
 
     watch(
         settingsStore,
@@ -28,6 +27,8 @@ export async function initSettingsLogic() {
         },
         { deep: true }
     );
+    // After the watch, so what it fills in is saved.
+    await seedFavoriteMaps();
     // Registration order is apply order, and a size arriving while the window is still
     // fullscreen or maximised is ignored, so those two come first.
     watch(

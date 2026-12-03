@@ -72,14 +72,14 @@ describe("settings", () => {
         expect(settings.getSettings()).toMatchObject({ fullscreen: false, sfxVolume: 80, favoriteMaps: ["Map A"] });
     });
 
-    it("resets the machine's and this profile's settings, keeping the assets path and favorites", async () => {
+    it("resets the machine's and this profile's settings, keeping the assets path, favorites and language", async () => {
         await (await load("local")).updateSettings({ sfxVolume: 30, language: "de" });
         const settings = await load(STEAM_A);
-        await settings.updateSettings({ fullscreen: false, devMode: true, displayId: 2, assetsPath: "D:/assets", sfxVolume: 80, favoriteMaps: ["Map A"] });
+        await settings.updateSettings({ fullscreen: false, devMode: true, displayId: 2, assetsPath: "D:/assets", sfxVolume: 80, language: "fr", favoriteMaps: ["Map A"] });
 
         const reset = await settings.resetSettings();
 
-        expect(reset).toMatchObject({ fullscreen: true, devMode: false, assetsPath: "D:/assets", sfxVolume: 5, favoriteMaps: ["Map A"] });
+        expect(reset).toMatchObject({ fullscreen: true, devMode: false, assetsPath: "D:/assets", sfxVolume: 5, language: "fr", favoriteMaps: ["Map A"] });
         expect(reset.displayId).toBeUndefined();
         expect(read(deviceFile())).not.toHaveProperty("displayId");
         expect(read(deviceFile())).toMatchObject({ sfxVolume: 30, language: "de" });
@@ -87,10 +87,10 @@ describe("settings", () => {
 
     it("resets everything in the one file for the local profile", async () => {
         const settings = await load("local");
-        await settings.updateSettings({ musicVolume: 90, assetsPath: "D:/assets", favoriteMaps: ["Map A"] });
+        await settings.updateSettings({ musicVolume: 90, assetsPath: "D:/assets", language: "de", favoriteMaps: ["Map A"] });
 
         await settings.resetSettings();
 
-        expect(read(deviceFile())).toMatchObject({ musicVolume: 5, assetsPath: "D:/assets", favoriteMaps: ["Map A"] });
+        expect(read(deviceFile())).toMatchObject({ musicVolume: 5, assetsPath: "D:/assets", language: "de", favoriteMaps: ["Map A"] });
     });
 });

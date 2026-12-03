@@ -65,14 +65,15 @@ async function updateSettings(data: Partial<Settings>) {
 
 /**
  * Every setting of this machine and the current profile back to its default, except where the content is
- * installed and the favorite maps, which aren't settings to the player. Other profiles keep theirs.
+ * installed, the favorite maps, which aren't settings to the player, and the language, which a player who
+ * chose one shouldn't lose. Other profiles keep theirs.
  */
 async function resetSettings() {
-    const { assetsPath, favoriteMaps } = getSettings();
+    const { assetsPath, favoriteMaps, language } = getSettings();
     // Value.Create leaves out optional keys, so the window's display is written as unset.
     const defaults: Partial<Settings> = { ...Value.Create(deviceSettingsSchema), ...Value.Create(profileSettingsSchema), displayId: undefined };
 
-    return updateSettings({ ...defaults, assetsPath, favoriteMaps });
+    return updateSettings({ ...defaults, assetsPath, favoriteMaps, language });
 }
 
 function registerIpcHandlers() {
