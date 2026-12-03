@@ -17,6 +17,8 @@ import { subsManager } from "@renderer/store/users.store";
 import { onTachyonConnected } from "@renderer/utils/connection-signal";
 import { onWentOffline } from "@renderer/utils/offline-signal";
 import { resolveLobbyServer } from "@shared/lobby-server";
+import type { BeforeOnlineStep } from "@shared/auth";
+import { runBeforeOnlineSteps } from "@renderer/logic/before-online";
 
 let isInitialized = false;
 let reconnectTimer: ReturnType<typeof setInterval> | undefined;
@@ -26,18 +28,20 @@ let heardFromSocket = false;
 // The main process owns the session. Nothing here assigns isAuthenticated
 // directly, or the UI can end up claiming a session that no longer exists.
 async function syncAuthState() {
-    const { authenticated } = await authApi.getState();
-    connectionActions.set({ isAuthenticated: authenticated });
+    const { authenticated, reason } = await authApi.getState();
+    connectionActions.set({ isAuthenticated: authenticated, authLossReason: reason });
 }
 
 async function login(interactive = true) {
+    let steps: BeforeOnlineStep[];
     try {
-        await authApi.login(interactive);
+        ({ steps } = await authApi.login(interactive));
     } finally {
         // The change event and this reply are separate channels, so read the
         // state back rather than racing them.
         await syncAuthState();
     }
+    await runBeforeOnlineSteps(steps);
 }
 
 async function connect() {

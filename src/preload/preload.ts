@@ -27,6 +27,7 @@ import type { SaveChange, ReportedResult, SingleplayerSave, SingleplayerSaves } 
 import type { SuspendedChange, SuspendedMission } from "@shared/content/suspended-mission";
 import type { EngineSettingsView } from "@shared/engine-settings/view";
 import type { SteamStatus, SteamTicketCheck } from "@shared/steam";
+import type { SignInResult } from "@shared/auth";
 import type { ChosenVersions, ContentSource, SingleplayerContent, SingleplayerKind } from "@shared/content/singleplayer";
 
 function subscribe<K extends keyof IPCEvents>(channel: K, callback: (...args: Parameters<IPCEvents[K]>) => void): () => void {
@@ -135,7 +136,7 @@ export type ConfigApi = typeof configApi;
 contextBridge.exposeInMainWorld("config", configApi);
 
 const authApi = {
-    login: (interactive?: boolean): Promise<void> => ipcRenderer.invoke("auth:login", interactive),
+    login: (interactive?: boolean): Promise<SignInResult> => ipcRenderer.invoke("auth:login", interactive),
     logout: (): Promise<void> => ipcRenderer.invoke("auth:logout"),
     hasCredentials: (): Promise<boolean> => ipcRenderer.invoke("auth:hasCredentials"),
     getState: (): Promise<AuthState> => ipcRenderer.invoke("auth:state"),

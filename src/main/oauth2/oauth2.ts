@@ -17,17 +17,26 @@ export interface TokenResponse {
     expiresIn: number;
 }
 
-// Carries enough detail for the session owner to decide between retrying and
-// dropping the stored credentials. Everything here is safe to log.
-export type TokenErrorKind = "network" | "server" | "invalid_grant" | "protocol";
+// A Steam sign-in has no refresh token: it renews by exchanging a new ticket, so the login follows the Steam session.
+export type AccessTokenResponse = Omit<TokenResponse, "refreshToken">;
+
+/**
+ * Carries enough detail for the session owner to decide between retrying and dropping the stored credentials.
+ * Everything here is safe to log. The Steam kinds: Steam can't give a ticket, the server has Steam sign-in turned
+ * off, or the server refused the ticket.
+ */
+export type TokenErrorKind = "network" | "server" | "invalid_grant" | "protocol" | "steam_unavailable" | "steam_disabled" | "steam_rejected";
 
 export class TokenRequestError extends Error {
     readonly kind: TokenErrorKind;
+    // The OAuth error code, when the server sent one.
+    readonly code?: string;
 
-    constructor(kind: TokenErrorKind, message: string) {
+    constructor(kind: TokenErrorKind, message: string, code?: string) {
         super(message);
         this.name = "TokenRequestError";
         this.kind = kind;
+        this.code = code;
     }
 }
 
@@ -128,18 +137,19 @@ async function tokenError(response: Response): Promise<TokenRequestError> {
 
     const detail = [code, description].filter(Boolean).join(": ") || response.statusText;
 
+    const errorCode = typeof code === "string" ? code : undefined;
     if (response.status >= 500) {
-        return new TokenRequestError("server", `Token endpoint failed (${response.status}): ${detail}`);
+        return new TokenRequestError("server", `Token endpoint failed (${response.status}): ${detail}`, errorCode);
     }
     if (code === "invalid_grant") {
-        return new TokenRequestError("invalid_grant", `Token rejected: ${detail}`);
+        return new TokenRequestError("invalid_grant", `Token rejected: ${detail}`, errorCode);
     }
 
-    return new TokenRequestError("protocol", `Token request rejected (${response.status}): ${detail}`);
+    return new TokenRequestError("protocol", `Token request rejected (${response.status}): ${detail}`, errorCode);
 }
 
-function parseTokenResponse(body: unknown, currentRefreshToken?: string): TokenResponse {
-    const { access_token, refresh_token, expires_in } = (body ?? {}) as Record<string, unknown>;
+function parseAccessToken(body: unknown): AccessTokenResponse {
+    const { access_token, expires_in } = (body ?? {}) as Record<string, unknown>;
 
     if (typeof access_token !== "string" || !access_token) {
         throw new TokenRequestError("protocol", "Token response has no access_token");
@@ -149,16 +159,19 @@ function parseTokenResponse(body: unknown, currentRefreshToken?: string): TokenR
         throw new TokenRequestError("protocol", `Token response has an unusable expires_in: ${String(expires_in)}`);
     }
 
+    return { token: access_token, expiresIn: expires_in };
+}
+
+function parseTokenResponse(body: unknown, currentRefreshToken?: string): TokenResponse {
+    const { token, expiresIn } = parseAccessToken(body);
+    const { refresh_token } = (body ?? {}) as Record<string, unknown>;
+
     const refreshToken = typeof refresh_token === "string" && refresh_token ? refresh_token : currentRefreshToken;
     if (!refreshToken) {
         throw new TokenRequestError("protocol", "Token response has no refresh_token");
     }
 
-    return {
-        token: access_token,
-        refreshToken,
-        expiresIn: expires_in,
-    };
+    return { token, refreshToken, expiresIn };
 }
 
 export async function authenticate(): Promise<TokenResponse> {
@@ -223,4 +236,38 @@ export async function renewAccessToken(refreshToken: string): Promise<TokenRespo
         }),
         refreshToken
     );
+}
+
+/**
+ * The token exchange for a Steam Web API ticket (RFC 8693, the Tachyon spec's flow for native clients). The
+ * server checks the ticket with Steam, and creates the account on the first exchange. Only the error code is
+ * read, never the description, which is for people.
+ */
+export async function exchangeSteamTicket(ticketHex: string): Promise<AccessTokenResponse> {
+    const { tokenEndpoint } = await fetchAuthorizationServerMetadata();
+
+    log.debug("Exchanging a Steam ticket for an access token");
+
+    try {
+        const body = await requestToken(tokenEndpoint, {
+            grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+            client_id: OAUTH_CLIENT_ID,
+            scope: OAUTH_SCOPE,
+            subject_token_type: "urn:tachyon:oauth:token-type:steam_session_ticket",
+            subject_token: ticketHex,
+            requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        });
+        // A server from before Steam sign-in stopped issuing refresh tokens still sends one. It is never used.
+        if (typeof (body as Record<string, unknown> | null)?.refresh_token === "string") {
+            log.debug("The Steam exchange came with a refresh token, which is ignored");
+        }
+        return parseAccessToken(body);
+    } catch (error) {
+        if (!(error instanceof TokenRequestError) || error.kind !== "protocol") throw error;
+        // Without an API key the server has no Steam sign-in at all, which is also how it is turned off.
+        if (error.code === "unsupported_grant_type") throw new TokenRequestError("steam_disabled", error.message, error.code);
+        if (error.code === "invalid_request") throw new TokenRequestError("steam_rejected", error.message, error.code);
+
+        throw error;
+    }
 }

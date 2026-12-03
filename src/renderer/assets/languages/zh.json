@@ -4125,7 +4125,10 @@
                 "changeAccount": null,
                 "playOffline": null,
                 "needToLogIn": null,
-                "needToLogInToAccess": null
+                "needToLogInToAccess": null,
+                "steamUnavailable": null,
+                "steamDisabled": null,
+                "steamRejected": null
             }
         },
         "library": {

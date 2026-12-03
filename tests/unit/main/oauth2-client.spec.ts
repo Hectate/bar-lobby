@@ -40,7 +40,7 @@ vi.mock("@main/oauth2/redirect-handler", () => ({
     },
 }));
 
-import { authenticate, renewAccessToken, TokenRequestError } from "@main/oauth2/oauth2";
+import { authenticate, exchangeSteamTicket, renewAccessToken, TokenRequestError } from "@main/oauth2/oauth2";
 
 const metadata = {
     issuer: SERVER,
@@ -255,5 +255,41 @@ describe("interactive sign in", () => {
 
         expect(first).toBeTruthy();
         expect(second).not.toBe(first);
+    });
+});
+
+describe("Steam ticket exchange", () => {
+    it("sends the token exchange grant with the ticket as a form encoded body", async () => {
+        respondWith(json(metadata), json({ access_token: "access-1", expires_in: 1800, token_type: "Bearer" }));
+
+        await expect(exchangeSteamTicket("ab12cd")).resolves.toEqual({ token: "access-1", expiresIn: 1800 });
+
+        const [url, init] = fetchMock.mock.calls[1];
+        expect(url).toBe(TOKEN_ENDPOINT);
+        expect(init.method).toBe("POST");
+        const body = tokenRequestBody();
+        expect(body.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:token-exchange");
+        expect(body.get("subject_token_type")).toBe("urn:tachyon:oauth:token-type:steam_session_ticket");
+        expect(body.get("subject_token")).toBe("ab12cd");
+        expect(body.get("requested_token_type")).toBe("urn:ietf:params:oauth:token-type:access_token");
+        expect(body.get("client_id")).toBe("generic_lobby");
+        expect(body.get("scope")).toBe("tachyon.lobby");
+    });
+
+    it("never hands on a refresh token a server still sends", async () => {
+        respondWith(json(metadata), json(tokens));
+
+        await expect(exchangeSteamTicket("ab12cd")).resolves.toEqual({ token: "access-1", expiresIn: 1800 });
+    });
+
+    it.each([
+        [400, { error: "unsupported_grant_type" }, "steam_disabled"],
+        [400, { error: "invalid_request", error_description: "Steam account does not own the game" }, "steam_rejected"],
+        [503, { error: "temporarily_unavailable" }, "server"],
+        [400, { error: "invalid_scope" }, "protocol"],
+    ])("reads a %i %j as %s, by its code alone", async (status, body, kind) => {
+        respondWith(json(metadata), json(body, status));
+
+        expect(await kindOfThrown(() => exchangeSteamTicket("ab12cd"))).toBe(kind);
     });
 });

@@ -21,9 +21,9 @@ const libraryLog = logger("steamworks");
 // close to free.
 export const STEAM_CALLBACK_INTERVAL_MS = 50;
 
-// Binds a ticket to our lobby server, which passes the same string to AuthenticateUserTicket. It is not a
-// secret. To be agreed with the server work before login uses it.
-const STEAM_WEB_API_IDENTITY = "bar-lobby";
+// Binds a ticket to our lobby server, which passes the same string to AuthenticateUserTicket (Teiserver's
+// TEI_STEAM_IDENTITY). It is not a secret. Agreed with the server team for now; it may later come from the server.
+const STEAM_WEB_API_IDENTITY = "teiserver";
 
 type SteamState = { available: false; reason: SteamUnavailableReason } | { available: true; steam: Steamworks; appId: number; steamId: string; personaName: string; callbacks: NodeJS.Timeout };
 

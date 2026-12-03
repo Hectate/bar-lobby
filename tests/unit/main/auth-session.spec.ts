@@ -58,6 +58,17 @@ const ipc = vi.hoisted(() => ({ handlers: new Map<string, any>() }));
 
 const lobby = vi.hoisted(() => ({ server: "wss://server4.beyondallreason.info" }));
 
+const steam = vi.hoisted(() => ({
+    edition: { steamApi: false },
+    available: true,
+    devMode: false,
+    acquire: vi.fn(),
+}));
+
+vi.mock("@main/config/edition", () => ({ EDITION_FEATURES: steam.edition }));
+vi.mock("@main/oauth2/steam-session", () => ({ acquireSteamAccessToken: steam.acquire }));
+vi.mock("@main/services/settings.service", () => ({ settingsService: { getSettings: () => ({ devMode: steam.devMode }) } }));
+vi.mock("@main/services/steam.service", () => ({ steamService: { getStatus: () => ({ available: steam.available }) } }));
 vi.mock("@main/config/server", () => ({ getLobbyServer: () => lobby.server }));
 vi.mock("@main/oauth2/oauth2", () => ({ ...oauth2, TokenRequestError }));
 vi.mock("@main/services/account.service", () => ({ accountService: account.service }));
@@ -102,6 +113,10 @@ describe("auth session policy", () => {
         account.state.expiresAt = 0;
         account.state.server = undefined;
         lobby.server = "wss://server4.beyondallreason.info";
+        steam.edition.steamApi = false;
+        steam.available = true;
+        steam.devMode = false;
+        steam.acquire.mockReset();
     });
 
     afterEach(() => {
@@ -301,7 +316,7 @@ describe("auth session policy", () => {
 
             await expect(pending).rejects.toThrow();
             expect(account.state.refreshToken).toBe("");
-            expect(ipc.handlers.get("auth:state")!()).toEqual({ authenticated: false });
+            expect(ipc.handlers.get("auth:state")!()).toEqual({ authenticated: false, reason: "signed-out" });
             expect(webContents.send).not.toHaveBeenCalledWith("auth:changed", expect.objectContaining({ authenticated: true }));
         });
 
@@ -348,7 +363,7 @@ describe("auth session policy", () => {
         await vi.advanceTimersByTimeAsync(0);
 
         expect(account.state.refreshToken).toBe("");
-        expect(ipc.handlers.get("auth:state")!()).toEqual({ authenticated: false });
+        expect(ipc.handlers.get("auth:state")!()).toEqual({ authenticated: false, reason: "signed-out" });
     });
 
     // Identity reaches the session over the socket rather than from the token
@@ -437,5 +452,113 @@ describe("auth session policy", () => {
         await authService.getAccessToken();
 
         expect(heard).toEqual([{ authenticated: true }]);
+    });
+
+    describe("on the Steam edition", () => {
+        const steamToken = (suffix: string) => ({ token: `steam-${suffix}`, expiresIn: LIFETIME_SECONDS });
+        const getState = (): AuthState => ipc.handlers.get("auth:state")!();
+
+        beforeEach(() => {
+            steam.edition.steamApi = true;
+        });
+
+        it("signs in through Steam alone, writing nothing to disk", async () => {
+            steam.acquire.mockResolvedValueOnce(steamToken("1"));
+            const { authService } = await loadService();
+
+            await expect(signIn(true)).resolves.toEqual({ steps: [] });
+
+            expect(oauth2.authenticate).not.toHaveBeenCalled();
+            expect(oauth2.renewAccessToken).not.toHaveBeenCalled();
+            expect(account.service.saveTokens).not.toHaveBeenCalled();
+            expect(getState()).toEqual({ authenticated: true, reason: undefined });
+            await expect(authService.getAccessToken()).resolves.toBe("steam-1");
+        });
+
+        it("asks dev mode's runs to go through the before-online steps", async () => {
+            steam.devMode = true;
+            steam.acquire.mockResolvedValueOnce(steamToken("1"));
+            await loadService();
+
+            await expect(signIn(true)).resolves.toEqual({ steps: [{ kind: "noop" }] });
+        });
+
+        it("renews by exchanging a new ticket", async () => {
+            steam.acquire.mockResolvedValueOnce(steamToken("1")).mockResolvedValueOnce(steamToken("2"));
+            const { authService } = await loadService();
+            await signIn(true);
+
+            await vi.advanceTimersByTimeAsync(RENEWAL_DUE_MS);
+
+            expect(steam.acquire).toHaveBeenCalledTimes(2);
+            await expect(authService.getAccessToken()).resolves.toBe("steam-2");
+        });
+
+        it("keeps the session through a failed renewal while its token works, then ends it saying why", async () => {
+            steam.acquire.mockResolvedValueOnce(steamToken("1")).mockRejectedValue(new TokenRequestError("steam_unavailable", "Steam closed"));
+            await loadService();
+            await signIn(true);
+
+            await vi.advanceTimersByTimeAsync(RENEWAL_DUE_MS);
+            expect(getState().authenticated).toBe(true);
+
+            await vi.advanceTimersByTimeAsync((LIFETIME_SECONDS * 1000) / 2 + TRANSIENT_RETRY_MS);
+            expect(getState()).toEqual({ authenticated: false, reason: "steam-unavailable" });
+        });
+
+        it.each([
+            ["steam_unavailable", "steam-unavailable"],
+            ["steam_disabled", "steam-disabled"],
+            ["steam_rejected", "steam-rejected"],
+            ["network", "error"],
+        ])("stays offline when Steam sign in fails with %s, without opening a browser", async (kind, reason) => {
+            steam.acquire.mockRejectedValueOnce(new TokenRequestError(kind, "failed"));
+            await loadService();
+
+            await expect(signIn(true)).rejects.toThrow("failed");
+
+            expect(oauth2.authenticate).not.toHaveBeenCalled();
+            expect(getState()).toEqual({ authenticated: false, reason });
+        });
+
+        it("ignores the standalone login stored on this machine", async () => {
+            account.state.refreshToken = "refresh-standalone";
+            steam.available = false;
+            await loadService();
+
+            expect(ipc.handlers.get("auth:hasCredentials")!()).toBe(false);
+            steam.available = true;
+            expect(ipc.handlers.get("auth:hasCredentials")!()).toBe(true);
+        });
+
+        it("keeps the identity in memory only, and drops it with the token on sign out", async () => {
+            steam.acquire.mockResolvedValueOnce(steamToken("1"));
+            const { authService } = await loadService();
+            await signIn(true);
+            const identity = { userId: "1", username: "player", displayName: "Player", countryCode: "" };
+
+            await authService.setIdentity(identity);
+            expect(ipc.handlers.get("auth:identity")!()).toEqual(identity);
+            expect(account.service.saveIdentity).not.toHaveBeenCalled();
+
+            await ipc.handlers.get("auth:logout")!();
+            expect(ipc.handlers.get("auth:identity")!()).toBeUndefined();
+            expect(account.service.wipe).not.toHaveBeenCalled();
+            await expect(authService.getAccessToken()).resolves.toBe("");
+            expect(steam.acquire).toHaveBeenCalledTimes(1);
+        });
+
+        it("keeps nothing from a Steam sign in that finishes after sign out", async () => {
+            let finish!: (value: unknown) => void;
+            steam.acquire.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+            const { authService } = await loadService();
+            const pending = signIn(true);
+
+            await ipc.handlers.get("auth:logout")!();
+            finish(steamToken("late"));
+
+            await expect(pending).rejects.toThrow();
+            await expect(authService.getAccessToken()).resolves.toBe("");
+        });
     });
 });

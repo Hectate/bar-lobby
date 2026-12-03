@@ -2009,7 +2009,10 @@
                 "changeAccount": "Change account",
                 "playOffline": "Play Offline",
                 "needToLogIn": "log in?",
-                "needToLogInToAccess": "You need to log in to access online features."
+                "needToLogInToAccess": "You need to log in to access online features.",
+                "steamUnavailable": "Steam isn't running or is offline, so you can't go online. Start Steam and sign in to it, then try again. You can still play offline.",
+                "steamDisabled": "Signing in with Steam is turned off on this server for now. You can still play offline.",
+                "steamRejected": "The server didn't accept your Steam sign-in. You can still play offline."
             }
         },
         "library": {

@@ -4,6 +4,7 @@
 
 import type { AuthState } from "@main/services/auth.service";
 import type { StoredIdentity } from "@main/model/user";
+import type { SignInResult } from "@shared/auth";
 import type { BattleWithMetadata } from "@main/game/battle/battle-types";
 import type { BattleStartRequestData } from "tachyon-protocol/types";
 import type { ContentRef } from "@main/content/content-ref";
@@ -67,7 +68,7 @@ export type IPCEvents = {
 export type IPCCommands = {
     "auth:hasCredentials": () => boolean;
     "auth:identity": () => StoredIdentity | undefined;
-    "auth:login": (interactive?: boolean) => void;
+    "auth:login": (interactive?: boolean) => SignInResult;
     "auth:logout": () => void;
     "auth:state": () => AuthState;
     "autoUpdater:checkForUpdates": () => boolean;
