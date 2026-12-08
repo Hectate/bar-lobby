@@ -4763,7 +4763,8 @@
                     "engine": null,
                     "view": null,
                     "lobbyServerSettings": null,
-                    "createParty": null
+                    "createParty": null,
+                    "nextBackground": null
                 },
                 "scenarioTile": {
                     "title": null
